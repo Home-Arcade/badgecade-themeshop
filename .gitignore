@@ -3,3 +3,4 @@ __pycache__/
 certs/
 *.bin
 !tools/*.py
+tools/_yaz0_fast.so

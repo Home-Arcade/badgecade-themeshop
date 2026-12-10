@@ -1,9 +1,71 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 BadgeCade (neotechspurts)
-"""Yaz0 (Nintendo .szs) decompression."""
+"""Yaz0 (Nintendo .szs) compression and decompression.
+
+compress()/decompress() use yaz0_fast.c (built here on first use, the same
+algorithm, byte for byte) and fall back to the pure-Python versions below."""
+
+import ctypes
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+_SOURCE, _LIBRARY = _HERE / "yaz0_fast.c", _HERE / "_yaz0_fast.so"
+
+
+def _load():
+    try:
+        if not _LIBRARY.exists() or _LIBRARY.stat().st_mtime < _SOURCE.stat().st_mtime:
+            fd, tmp = tempfile.mkstemp(suffix=".so", dir=_HERE)
+            os.close(fd)
+            try:
+                subprocess.run(["cc", "-O2", "-shared", "-fPIC", "-o", tmp, str(_SOURCE)],
+                               check=True, capture_output=True, timeout=120)
+                os.chmod(tmp, 0o755)
+                os.replace(tmp, _LIBRARY)  # atomic: other processes see the old or the new one
+            finally:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+        lib = ctypes.CDLL(str(_LIBRARY))
+        lib.yaz0_compress.argtypes = (ctypes.c_char_p, ctypes.c_long, ctypes.c_char_p)
+        lib.yaz0_compress.restype = ctypes.c_long
+        lib.yaz0_decompress.argtypes = (ctypes.c_char_p, ctypes.c_long, ctypes.c_char_p, ctypes.c_long)
+        lib.yaz0_decompress.restype = ctypes.c_long
+        return lib
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+_LIB = None if os.environ.get("YAZ0_PURE_PYTHON") else _load()
 
 
 def decompress(data: bytes) -> bytes:
+    if _LIB is None:
+        return _py_decompress(data)
+    if data[:4] != b"Yaz0":
+        raise ValueError("not Yaz0 data")
+    data = bytes(data)
+    size = int.from_bytes(data[4:8], "big")
+    out = ctypes.create_string_buffer(size)
+    if _LIB.yaz0_decompress(data, len(data), out, size) != 0:
+        raise ValueError("bad Yaz0 data")
+    return out.raw
+
+
+def compress(data: bytes) -> bytes:
+    if _LIB is None:
+        return _py_compress(data)
+    data = bytes(data)
+    out = ctypes.create_string_buffer(16 + len(data) + len(data) // 8 + 16)
+    size = _LIB.yaz0_compress(data, len(data), out)
+    if size < 0:
+        raise MemoryError("Yaz0 compression")
+    return out.raw[:size]
+
+
+def _py_decompress(data: bytes) -> bytes:
     if data[:4] != b"Yaz0":
         raise ValueError("not Yaz0 data")
     size = int.from_bytes(data[4:8], "big")
@@ -33,7 +95,7 @@ def decompress(data: bytes) -> bytes:
     return bytes(out)
 
 
-def compress(data: bytes) -> bytes:
+def _py_compress(data: bytes) -> bytes:
     """Yaz0 compression (greedy matching over the last 4 KB), readable by
     decompress() above and by the game."""
     out = bytearray(b"Yaz0" + len(data).to_bytes(4, "big") + bytes(8))

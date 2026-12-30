@@ -19,7 +19,6 @@ BadgeCade is a fan project. It is not affiliated with or endorsed by Nintendo.
 | `tools/theme_cia.py` | Packs a built theme pack as a CIA, for installing by hand. |
 | `tools/holiday_week.py` | Holiday seasons and colours (used for festive shop banners). |
 | `tools/boss3ds.py`, `sarc.py`, `yaz0.py`, `jpeg.py`, `ja_text.py` | File formats: SpotPass (BOSS) containers, SARC archives, Yaz0 compression, JPEG, Japanese text wrapping. |
-| `tools/official_theme_hashes.personal.txt` | SHA-1 hashes of Nintendo's official themes, so they are refused. |
 | `tools/shop_db.py` | Reads and writes the shop's database (`SHOP_DATABASE`): packs, prices, purchases. |
 | `themes/pack.example.json` | An example pack spec. |
 | `themes/badgecade-sample.zip` | BadgeCade's own sample theme, for testing. |
@@ -45,6 +44,7 @@ secret:
 - the SpotPass (BOSS) AES key (`boss3ds.py` reads it from a file you supply);
 - the TMD certificate chain (`tools/certs/tmd_cert_chain.bin`, from any Nintendo CDN TMD);
 - the ticket certificate (`tools/certs/ticket_cert.bin`, XS0000000c, from any Nintendo eShop ticket);
+- the list of official theme hashes (`tools/official_theme_hashes.txt`, one SHA-1 of `body_LZ.bin` per line; `add_theme.py` refuses those themes);
 - any of Nintendo's themes. **Never add Nintendo's paid themes.**
 
 Players also need the HOME Menu to reach your server (a proxy or DNS that sends the

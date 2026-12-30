@@ -43,6 +43,7 @@ import time
 import re
 import shutil
 import struct
+import sqlite3
 import subprocess
 import sys
 import zipfile
@@ -69,7 +70,7 @@ PACKS = ["0004008C00008F09", "0004008C00008F04", "0004008C00008F08", "0004008C00
          "0004008C00008F05"]
 PACK_ITEM_BASE = 7000  # a new pack's own shop item is 7000 + its number (7008 for 8F08)
 # Themes' shop items are numbered from 10001, never reused (a deleted theme's goes in
-# the spec's "retired_items"). Below that are shopdeck's other items: 4002 is Badge
+# the spec's "retired_items"). Below that are the shop's other items: 4002 is Badge
 # Arcade's paid plays, 4001 an old 8F09 theme. Dots & Stripes got 4001 (2026-10-12):
 # its purchase was recorded against 8F09, so the 8F08 ticket never granted it and it
 # didn't show in Change Theme.
@@ -106,7 +107,7 @@ def _proxy_packs() -> set[str] | None:
 
 
 def _set_shop_version(spec: dict) -> bool:
-    """Set a pack's version in shopdeck for every region it's built for, registering
+    """Set a pack's version in the shop for every region it's built for, registering
     the region's pack (copied from 8F09) if it's new."""
     return all(_set_region_shop_version(spec, region) for region in theme_pack.pack_regions(spec))
 
@@ -118,44 +119,41 @@ def _set_region_shop_version(spec: dict, region: str) -> bool:
     name = f"BadgeCade Themes {variation}" + ("" if region == "USA" else f" ({region})")
     themes = [{"id": th["item_id"] + offset, "code": th["item_code"], "price": int(float(th.get("price", 0))),
                "limit": int(th.get("limit", 0))} for th in spec["themes"] if region in theme_pack.theme_regions(th)]
-    code = f"""
-from shopdeckdb.models import Title, item
-t = Title.objects.filter(tid={title_id!r}).first()
-if t is None:
-    t = Title.objects.get(tid={PACKS[0]!r})
-    t.pk = t.id = None
-    t.tid, t.name, t.desc = {title_id!r}, {name!r}, {name!r}
-    t.product_code = "CTR-N-BC{variation}H"
-    t.save()
-    t = Title.objects.get(tid={title_id!r})  # the copy doesn't get its new id back
-    item.objects.create(id={pack_item}, title=t, itemcode="CTR-N-BC{variation}T", price=0, limit=0)
-for theme in {json.dumps(themes)}:
-    it = item.objects.filter(id=theme["id"]).first()
-    if it is not None and it.title_id == t.id and it.itemcode == "R" + theme["code"]:
-        it.itemcode = theme["code"]  # a deleted theme brought back (admin page Undo)
-        it.save()
-    if it is not None and (it.title_id != t.id or it.itemcode != theme["code"]):
-        raise SystemExit("item %d is %s %s in shopdeck, not this theme (%s): pick another item_id"
-                         % (it.id, it.title.tid, it.itemcode, theme["code"]))
-    if it is None:
-        item.objects.create(id=theme["id"], title=t, itemcode=theme["code"], price=theme["price"], limit=theme["limit"])
-    elif it.price != theme["price"]:
-        it.price = theme["price"]
-        it.save()
-# deleted themes' items give up their theme number (a re-used slot's new theme has it;
-# download codes look a theme up by number). Purchases of them stay recorded.
-keep = {{th["id"] for th in {json.dumps(themes)}}} | {{{pack_item}}}
-for it in item.objects.filter(title=t).exclude(id__in=keep).exclude(itemcode__startswith="R"):
-    if it.itemcode.isdigit():
-        it.itemcode = "R" + it.itemcode
-        it.save()
-t.version = {spec["version"]}
-t.save()
-print("version", t.version)
-"""
-    result = subprocess.run(["docker", "compose", "exec", "-T", "shopdeck", "sh", "-c", "cd /app && python3 manage.py shell"],
-                            input=code, cwd=ROOT, capture_output=True, text=True)
-    return result.returncode == 0 and f"version {spec['version']}" in result.stdout
+    import shop_db
+    try:
+        with shop_db.open() as db:
+            title = shop_db.one(db, "SELECT * FROM shopdeckdb_title WHERE tid = ?", title_id)
+            if title is None:
+                copy = dict(shop_db.one(db, "SELECT * FROM shopdeckdb_title WHERE tid = ?", PACKS[0]))
+                del copy["id"]
+                tid = shop_db.insert(db, "title", {**copy, "tid": title_id, "name": name, "desc": name,
+                                                   "product_code": f"CTR-N-BC{variation}H", "date": shop_db.now()[:10]})
+                shop_db.insert(db, "item", {"id": pack_item, "title_id": tid, "itemcode": f"CTR-N-BC{variation}T",
+                                            "price": 0, "limit": 0})
+            else:
+                tid = title["id"]
+            for theme in themes:
+                it = shop_db.one(db, "SELECT * FROM shopdeckdb_item WHERE id = ?", theme["id"])
+                if it is None:
+                    shop_db.insert(db, "item", {"id": theme["id"], "title_id": tid, "itemcode": theme["code"],
+                                                "price": theme["price"], "limit": theme["limit"]})
+                    continue
+                # "R" + code: a deleted theme brought back (admin page Undo)
+                if it["title_id"] != tid or it["itemcode"] not in (theme["code"], "R" + theme["code"]):
+                    raise ValueError(f"item {it['id']} is {it['itemcode']} in the shop, not this theme ({theme['code']}): "
+                                     "pick another item_id")
+                shop_db.update(db, "item", it["id"], {"itemcode": theme["code"], "price": theme["price"]})
+            # deleted themes' items give up their theme number (a re-used slot's new theme has it;
+            # download codes look a theme up by number). Purchases of them stay recorded.
+            keep = {theme["id"] for theme in themes} | {pack_item}
+            for it in db.execute("SELECT * FROM shopdeckdb_item WHERE title_id = ?", (tid,)).fetchall():
+                if it["id"] not in keep and it["itemcode"].isdigit():
+                    shop_db.update(db, "item", it["id"], {"itemcode": "R" + it["itemcode"]})
+            shop_db.update(db, "title", tid, {"version": int(spec["version"])})
+    except (sqlite3.Error, ValueError, TypeError) as error:
+        print(f"shop database, {region}: {error}", file=sys.stderr)
+        return False
+    return True
 
 
 def _find_themes(source: Path) -> list[tuple[str, dict[str, bytes]]]:
@@ -422,7 +420,7 @@ def main() -> int:
             "publisher": args.publisher or smdh_pub or ("Personal" if owner else "Community"),
             "bgm": (args.bgm_name or name) if has_bgm else "None", "bgm_type": 1,
             # sold themes (free or priced) are not pre-granted: every console buys them;
-            # a personal theme is owned by its player only (shopdeck checks "owner")
+            # a personal theme is owned by its player only (the shop checks "owner")
             "granted": not (args.sell or args.price > 0) and not owner, "title_included": True,
             **({"owner": owner} if owner else {}),
             "price": round(max(0, args.price), 2),

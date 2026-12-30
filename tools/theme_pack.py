@@ -57,7 +57,7 @@ PACK_REGIONS = {
 }
 ALL_REGIONS = tuple(PACK_REGIONS)
 # EUR and JPN copies are built only while this file exists (switched on with the
-# proxy's BADGECADE_CDN_TITLE_IDS listing them and shopdeck knowing their Theme Shop)
+# proxy's BADGECADE_CDN_TITLE_IDS listing them and the shop knowing their Theme Shop)
 REGIONS_SWITCH = ROOT / "themes" / "regions.on"
 
 
@@ -405,14 +405,14 @@ def build(spec_path: Path, region: str = "USA") -> Path:
     out.mkdir(parents=True, exist_ok=True)
     for index, data in contents:
         (out / f"{content_id(index, data):08X}.app").write_bytes(data)  # the CDN name
-        (out / f"{index:08X}.app").write_bytes(data)  # by content index (shopdeck's sizes)
+        (out / f"{index:08X}.app").write_bytes(data)  # by content index (the shop's sizes)
     # "auto_install" themes come with the pack (the Theme Shop installs the
     # pack's required contents when All Themes opens; its Buy button doesn't
     # work with our server yet)
     auto = {t["index"] for t in themes if t.get("auto_install")}
     flagged = {t["index"] for t in themes if t.get("encrypted_flag")}
     (out / "tmd.bin").write_bytes(tmd(title_id, spec.get("version", 0), contents, auto, flagged))
-    # the themes, for shopdeck's ListContentSetsEx answer (and its tickets)
+    # the themes, for the shop's ListContentSetsEx answer (and its tickets)
     import theme_shop_data  # the shop's title lines are wrapped at whole words
     sets = [{"index": t["index"], "icon_index": t["index"], "name": theme_shop_data.wrap(t["name"], theme_shop_data.TITLE_LINE),
              "publisher": t.get("publisher", "BadgeCade"),

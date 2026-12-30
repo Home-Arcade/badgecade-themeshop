@@ -161,7 +161,7 @@ TOP_ID = 2000000100      # BadgeCade's front page
 # number stays on the console), so ours goes by that name; its ns_data_id 5190
 LIST_NAME = 5179
 LIST_ID = 5190
-# "Popular": the most bought themes (shopdeck's purchases). Off: a second
+# "Popular": the most bought themes (the shop's purchases). Off: a second
 # front-page list (9002) was fetched but never shown or asked for on a
 # console (2026-10-13); the shop's first screen has one fixed list, 5179
 POPULAR_NAME: int | None = None
@@ -242,36 +242,21 @@ def _banner(width: int, height: int, words: str, holiday: str | None = None) -> 
 
 
 def public_packs() -> set[str] | None:
-    """Pack title ids the shop lists (shopdeck Title.public); None if shopdeck can't be asked."""
-    import subprocess
-    code = """
-from shopdeckdb.models import Title
-print("PUBLIC" + ",".join(t.tid.upper() for t in Title.objects.filter(public=True)))
-"""
+    import shop_db
     try:
-        result = subprocess.run(["docker", "compose", "exec", "-T", "shopdeck", "sh", "-c", "cd /app && python3 manage.py shell"],
-                                input=code, cwd=ROOT, capture_output=True, text=True, timeout=60)
-        line = next(l for l in result.stdout.splitlines() if l.startswith("PUBLIC"))
-        return set(filter(None, line[len("PUBLIC"):].split(",")))
+        with shop_db.open(write=False) as db:
+            return {row["tid"].upper() for row in db.execute("SELECT tid FROM shopdeckdb_title WHERE public")}
     except Exception:
         return None
 
 
 def purchase_counts() -> dict[int, int]:
-    """Purchases per shop item number (themes of every region), from shopdeck."""
-    import subprocess
-    code = """
-import json
-from django.db.models import Count
-from shopdeckdb.models import ownedTicket
-rows = ownedTicket.objects.filter(item__title__tid__istartswith="0004008C").values("item__id").annotate(n=Count("id"))
-print("COUNTS" + json.dumps({r["item__id"]: r["n"] for r in rows}))
-"""
+    import shop_db
     try:
-        result = subprocess.run(["docker", "compose", "exec", "-T", "shopdeck", "sh", "-c", "cd /app && python3 manage.py shell"],
-                                input=code, cwd=ROOT, capture_output=True, text=True, timeout=60)
-        line = next(l for l in result.stdout.splitlines() if l.startswith("COUNTS"))
-        return {int(k): v for k, v in json.loads(line[len("COUNTS"):]).items()}
+        with shop_db.open(write=False) as db:
+            return {row["item_id"]: row["n"] for row in db.execute(
+                "SELECT o.item_id, count(*) AS n FROM shopdeckdb_ownedticket o JOIN shopdeckdb_item i ON i.id = o.item_id "
+                "JOIN shopdeckdb_title t ON t.id = i.title_id WHERE t.tid LIKE '0004008C%' GROUP BY o.item_id")}
     except Exception:  # no ranking is better than no front page
         return {}
 

@@ -2,8 +2,8 @@
 
 The server side of BadgeCade's revival of the Nintendo 3DS HOME Menu **Theme Shop**: it
 builds theme packs the HOME Menu can download, serves the shop's listings and pages, and
-lets players buy themes with BadgeCade's free in-game budget through
-[shopdeck](https://github.com/Aftendo/shopdeck), a replacement eShop server.
+lets players buy themes with BadgeCade's free in-game budget. The shop that sells them is
+part of [Warren](https://github.com/Home-Arcade/warren), BadgeCade's own servers.
 
 BadgeCade is a fan project. It is not affiliated with or endorsed by Nintendo.
 
@@ -20,7 +20,7 @@ BadgeCade is a fan project. It is not affiliated with or endorsed by Nintendo.
 | `tools/holiday_week.py` | Holiday seasons and colours (used for festive shop banners). |
 | `tools/boss3ds.py`, `sarc.py`, `yaz0.py`, `jpeg.py`, `ja_text.py` | File formats: SpotPass (BOSS) containers, SARC archives, Yaz0 compression, JPEG, Japanese text wrapping. |
 | `tools/official_theme_hashes.personal.txt` | SHA-1 hashes of Nintendo's official themes, so they are refused. |
-| `shopdeck/shopdeck_patches.py` | Changes applied to shopdeck when its image is built: theme purchases, tickets for theme packs, the budget wallet, tax and currencies. |
+| `tools/shop_db.py` | Reads and writes the shop's database (`SHOP_DATABASE`): packs, prices, purchases. |
 | `themes/pack.example.json` | An example pack spec. |
 | `themes/badgecade-sample.zip` | BadgeCade's own sample theme, for testing. |
 
@@ -34,8 +34,8 @@ BadgeCade is a fan project. It is not affiliated with or endorsed by Nintendo.
 2. **Listings:** the HOME Menu reads the shop's pages (details, New Themes, front page) from
    SpotPass data, which `theme_shop_data.py` writes for each region.
 3. **Buying:** the shop window talks to the eShop servers (NUS, ECS, CAS, ninja, samurai).
-   shopdeck answers, and `shopdeck_patches.py` makes it charge the player's budget, give
-   each console one stable ticket per pack, and serve the pack's contents.
+   BadgeCade's shop answers: it charges the player's budget, gives each console one stable
+   ticket per pack, and says where the pack's contents are.
 
 ## Not included
 
@@ -44,7 +44,7 @@ secret:
 
 - the SpotPass (BOSS) AES key (`boss3ds.py` reads it from a file you supply);
 - the TMD certificate chain (`tools/certs/tmd_cert_chain.bin`, from any Nintendo CDN TMD);
-- shopdeck's `basetik.bin` (shipped with shopdeck);
+- the ticket certificate (`tools/certs/ticket_cert.bin`, XS0000000c, from any Nintendo eShop ticket);
 - any of Nintendo's themes. **Never add Nintendo's paid themes.**
 
 Players also need the HOME Menu to reach your server (a proxy or DNS that sends the
@@ -58,9 +58,6 @@ Copyright (C) 2026 BadgeCade (neotechspurts).
 This program is free software; you can redistribute it and/or modify it under the terms of
 the GNU General Public License as published by the Free Software Foundation; either
 **version 2 of the License, or (at your option) any later version**. See `LICENSE`.
-
-`shopdeck/shopdeck_patches.py` modifies shopdeck by Aftendo, which is licensed under the
-GNU General Public License version 2.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
